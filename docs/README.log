@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.3.22)  28 NOV 2026 18:53
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.3.22)  28 NOV 2026 18:54
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -370,8 +370,7 @@ File: t1lmss.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
 ) (/usr/local/texlive/2026/texmf-dist/tex/latex/l3backend/l3backend-pdftex.def
 File: l3backend-pdftex.def 2025-10-09 L3 backend support: PDF output (pdfTeX)
 \l__color_backend_stack_int=\count316
-)
-No file README.aux.
+) (./README.aux)
 \openout1 = `README.aux'.
 
 LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 42.
@@ -448,6 +447,7 @@ File: epstopdf-sys.cfg 2010/07/13 v1.3 Configuration of (r)epstopdf for TeX Liv
 e
 ))
 Package hyperref Info: Link coloring OFF on input line 42.
+(./README.out) (./README.out)
 \@outlinefile=\write3
 \openout3 = `README.out'.
 
@@ -500,8 +500,8 @@ LaTeX Font Info:    External font `lmex10' loaded for size
 (Font)              <10> on input line 58.
 LaTeX Font Info:    External font `lmex10' loaded for size
 (Font)              <7> on input line 58.
-<../figures/Teleconnection_Regions_World2Map_withIndia.png, id=5, 867.24pt x 43
-3.62pt>
+<../figures/Teleconnection_Regions_World2Map_withIndia.png, id=45, 867.24pt x 4
+33.62pt>
 File: ../figures/Teleconnection_Regions_World2Map_withIndia.png Graphic file (t
 ype png)
 <use ../figures/Teleconnection_Regions_World2Map_withIndia.png>
@@ -519,15 +519,15 @@ File: t1lmtt.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
 l/texlive/2026/texmf-dist/fonts/enc/dvips/lm/lm-rm.enc}{/usr/local/texlive/2026
 /texmf-dist/fonts/enc/dvips/lm/lm-mathsy.enc} <../figures/Teleconnection_Region
 s_World2Map_withIndia.png>] [2]
-<../outputs/gridded_sst_bayes_factors/BF_Anomalies_Dry_Normal_Wet_4x3.png, id=4
-6, 2023.56pt x 1300.86pt>
+<../outputs/gridded_sst_bayes_factors/BF_Anomalies_Dry_Normal_Wet_4x3.png, id=7
+9, 2023.56pt x 1300.86pt>
 File: ../outputs/gridded_sst_bayes_factors/BF_Anomalies_Dry_Normal_Wet_4x3.png 
 Graphic file (type png)
 <use ../outputs/gridded_sst_bayes_factors/BF_Anomalies_Dry_Normal_Wet_4x3.png>
 Package pdftex.def Info: ../outputs/gridded_sst_bayes_factors/BF_Anomalies_Dry_
 Normal_Wet_4x3.png  used on input line 240.
 (pdftex.def)             Requested size: 237.63522pt x 152.76175pt.
-<../outputs/gridded_asst_bayes_factors/BF_Anomalies_Dry_vs_Wet_4x2.png, id=47, 
+<../outputs/gridded_asst_bayes_factors/BF_Anomalies_Dry_vs_Wet_4x2.png, id=80, 
 1879.02pt x 1156.32pt>
 File: ../outputs/gridded_asst_bayes_factors/BF_Anomalies_Dry_vs_Wet_4x2.png Gra
 phic file (type png)
@@ -535,7 +535,7 @@ phic file (type png)
 Package pdftex.def Info: ../outputs/gridded_asst_bayes_factors/BF_Anomalies_Dry
 _vs_Wet_4x2.png  used on input line 241.
 (pdftex.def)             Requested size: 237.63522pt x 146.23346pt.
-<../outputs/sst_q_correlation/SST_Q_Correlation_2x2.png, id=48, 1011.78pt x 505
+<../outputs/sst_q_correlation/SST_Q_Correlation_2x2.png, id=81, 1011.78pt x 505
 .89pt>
 File: ../outputs/sst_q_correlation/SST_Q_Correlation_2x2.png Graphic file (type
  png)
@@ -543,7 +543,7 @@ File: ../outputs/sst_q_correlation/SST_Q_Correlation_2x2.png Graphic file (type
 Package pdftex.def Info: ../outputs/sst_q_correlation/SST_Q_Correlation_2x2.png
   used on input line 243.
 (pdftex.def)             Requested size: 237.63522pt x 118.81468pt.
-<../outputs/composites/SST_SLP_WIND_Anomalies_DryWet_4x2.png, id=49, 1156.32pt 
+<../outputs/composites/SST_SLP_WIND_Anomalies_DryWet_4x2.png, id=82, 1156.32pt 
 x 780.516pt>
 File: ../outputs/composites/SST_SLP_WIND_Anomalies_DryWet_4x2.png Graphic file 
 (type png)
@@ -551,7 +551,7 @@ File: ../outputs/composites/SST_SLP_WIND_Anomalies_DryWet_4x2.png Graphic file
 Package pdftex.def Info: ../outputs/composites/SST_SLP_WIND_Anomalies_DryWet_4x
 2.png  used on input line 244.
 (pdftex.def)             Requested size: 237.63522pt x 160.39983pt.
-<../outputs/composites/IVT_SLP_Wind_Anomalies_DryWet_4x2.png, id=50, 794.97pt x
+<../outputs/composites/IVT_SLP_Wind_Anomalies_DryWet_4x2.png, id=83, 794.97pt x
  1084.05pt>
 File: ../outputs/composites/IVT_SLP_Wind_Anomalies_DryWet_4x2.png Graphic file 
 (type png)
@@ -559,7 +559,7 @@ File: ../outputs/composites/IVT_SLP_Wind_Anomalies_DryWet_4x2.png Graphic file
 Package pdftex.def Info: ../outputs/composites/IVT_SLP_Wind_Anomalies_DryWet_4x
 2.png  used on input line 246.
 (pdftex.def)             Requested size: 237.63522pt x 324.04308pt.
-<../outputs/precip_climatology/Seasonal_Climatology_Map.png, id=51, 867.24pt x 
+<../outputs/precip_climatology/Seasonal_Climatology_Map.png, id=84, 867.24pt x 
 650.43pt>
 File: ../outputs/precip_climatology/Seasonal_Climatology_Map.png Graphic file (
 type png)
@@ -587,20 +587,14 @@ LaTeX Font Info:    Font shape `T1/lmss/m/it' in size <10> not available
 LaTeX2e <2025-11-01>
 L3 programming layer <2026-01-19>
  ***********
-
-Package rerunfilecheck Warning: File `README.out' has changed.
-(rerunfilecheck)                Rerun to get outlines right
-(rerunfilecheck)                or use package `bookmark'.
-
-Package rerunfilecheck Info: Checksums for `README.out':
-(rerunfilecheck)             Before: <no file>
-(rerunfilecheck)             After:  433EAA9ACDC81AE94C56E8BC02BD756C;861.
+Package rerunfilecheck Info: File `README.out' has not changed.
+(rerunfilecheck)             Checksum: 433EAA9ACDC81AE94C56E8BC02BD756C;861.
  ) 
 Here is how much of TeX's memory you used:
- 11164 strings out of 467525
- 175839 string characters out of 5418982
- 622223 words of memory out of 5000000
- 39910 multiletter control sequences out of 15000+600000
+ 11183 strings out of 467525
+ 176064 string characters out of 5418982
+ 622287 words of memory out of 5000000
+ 39923 multiletter control sequences out of 15000+600000
  672691 words of font info for 69 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
  75i,13n,79p,350b,571s stack positions out of 10000i,1000n,20000p,200000b,200000s
@@ -619,10 +613,10 @@ pe1/public/lm/lmsy6.pfb></usr/local/texlive/2026/texmf-dist/fonts/type1/public/
 lm/lmsy7.pfb></usr/local/texlive/2026/texmf-dist/fonts/type1/public/lm/lmsy9.pf
 b></usr/local/texlive/2026/texmf-dist/fonts/type1/public/lm/lmtt10.pfb></usr/lo
 cal/texlive/2026/texmf-dist/fonts/type1/public/lm/lmtt9.pfb>
-Output written on README.pdf (4 pages, 25409970 bytes).
+Output written on README.pdf (4 pages, 25410715 bytes).
 PDF statistics:
- 154 PDF objects out of 1000 (max. 8388607)
- 104 compressed objects within 2 object streams
+ 185 PDF objects out of 1000 (max. 8388607)
+ 135 compressed objects within 2 object streams
  21 named destinations out of 1000 (max. 500000)
- 36 words of extra memory for PDF output out of 10000 (max. 10000000)
+ 116 words of extra memory for PDF output out of 10000 (max. 10000000)
 
