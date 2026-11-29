@@ -1,0 +1,255 @@
+---
+title: "Individual Causality Bayes Factor Calculation"
+author: "Naman Kishan Rastogi"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+**Load libraries and set seed**
+```{r}
+# Load all packages used in this analysis
+set.seed(123) 
+rm(list = ls(all=TRUE))  
+library(tidyverse) 
+library(lubridate)  
+library(bnlearn)  
+library(dplyr)
+library(ggplot2)
+library(gridExtra)
+library(grid)
+```
+
+**Set project folders and seasons**
+```{r}
+# Point every chunk to the repo folders and list the four seasons
+base_dir   <- "/Users/namankishanrastogi/Downloads/brahmaputra-bcn-earthsfuture"
+precip_dir <- file.path(base_dir, "data", "precipitation")
+ic_dir     <- file.path(base_dir, "outputs", "individual_causality")
+seasons    <- c("Early", "Peak", "Late", "Monsoon")
+```
+
+**Seasonal eastern and western rainfall totals**
+```{r}
+# Add up daily basin rainfall into Early (MJ), Peak (JA), Late (SO) and Monsoon (JJAS) totals per year
+season_months <- list(Early = c(5, 6), Peak = c(7, 8), Late = c(9, 10), Monsoon = c(6, 7, 8, 9))
+
+for (region in c("eastern", "western")) {
+  uu <- read.csv(file.path(precip_dir, paste0("precipitation_", region, "_92.csv")),
+                 stringsAsFactors = FALSE, check.names = FALSE)
+  uu$Dates <- mdy(uu$Dates)
+
+  # use the daily basin total column if present, otherwise sum all grid cells
+  if ("Sum" %in% names(uu)) {
+    uu$DailyTotal <- as.numeric(uu$Sum)
+  } else {
+    uu$DailyTotal <- rowSums(uu[, setdiff(names(uu), "Dates")], na.rm = TRUE)
+  }
+  uu <- uu %>% mutate(Year = year(Dates), Month = month(Dates))
+
+  final_df <- map(names(season_months), function(s) {
+    uu %>%
+      filter(Month %in% season_months[[s]]) %>%
+      group_by(Year) %>%
+      summarise(!!s := sum(DailyTotal, na.rm = TRUE), .groups = "drop")
+  }) %>%
+    reduce(full_join, by = "Year") %>%
+    arrange(Year)
+
+  write.csv(final_df, file.path(precip_dir, paste0("precipitation_", region, "_92_seasonal_totals.csv")),
+            row.names = FALSE)
+}
+```
+
+**Transform inputs to normal quantiles**
+```{r}
+# Rank each variable and map it to a standard normal value, for every season
+convert_to_normal_quantiles <- function(column) {
+  if (is.numeric(column)) {
+    return(qnorm(rank(column, na.last = "keep") / (sum(!is.na(column)) + 1)))
+  } else {
+    return(column)
+  }
+}
+
+for (s in seasons) {
+  df <- read.csv(file.path(ic_dir, s, paste0(s, "_Causal_Inf.csv")), stringsAsFactors = FALSE)
+  df_transformed <- df %>% mutate(across(where(is.numeric), convert_to_normal_quantiles))
+  write.csv(df_transformed, file.path(ic_dir, s, "NQ_Causality_Combined_data.csv"), row.names = FALSE)
+}
+```
+
+**Normal quantile helper functions**
+```{r}
+# Empirical CDF based normal quantiles, with the maximum value adjusted so it stays finite
+NQ <- function(datain){
+  emp.cdf <- ecdf(datain)
+  ecdf.prob <- emp.cdf(datain)
+  max_datain <- max(datain) 
+  val_range <- max(datain)-min(datain) 
+  maxrow <- which(datain == max_datain) 
+  datain[maxrow]=-Inf
+  
+  second_max <- max(datain) 
+  diff <- max_datain - second_max 
+  second_max_prob <- max(ecdf.prob[ecdf.prob<1]) 
+  adj_prob <- second_max_prob + (diff/val_range)*(1-second_max_prob)  
+  
+  ecdf.prob[maxrow] <- adj_prob
+  
+  norm.quantiles <- qnorm(ecdf.prob,mean = 0, sd = 1)
+  return(norm.quantiles)
+}
+
+
+NQ_median.flow <- function(datain,median.flow){
+  if (median.flow>max(datain)){
+    return(2)
+  }
+  else{
+    datain<- c(datain,median.flow)
+    quantiles <- NQ(datain)
+    norm.quantile <- quantiles[length(quantiles)]
+    return(norm.quantile)
+  }
+}
+```
+
+**Estimate truncated normal parameters**
+```{r}
+# Mean and sd of a normal distribution cut at the given upper and lower limits
+estimate_truncated_normal_parameters <- function(nmean, nsd, upper, lower){
+  a <- (lower-nmean)/nsd
+  b <- (upper-nmean)/nsd
+  trunc.mean = nmean + ((dnorm(a)-dnorm(b))/(pnorm(b)-pnorm(a)))*nsd
+  if (b==Inf){
+    term1 = (a*dnorm(a))/(pnorm(b)-pnorm(a))
+  }
+  if (a==-Inf){
+    term1 <- -1*(b*dnorm(b))/(pnorm(b)-pnorm(a))
+  }
+  term2 <- -1*((dnorm(b)-dnorm(a))/(pnorm(b)-pnorm(a)))**2
+  trunc.sd = sqrt(nsd**2 * (1+term1+term2))
+  return(list(mean = trunc.mean, sd = trunc.sd))
+}
+```
+
+**Define Bayesian network structure**
+```{r}
+# Seven drivers (rainfall, ENSO, MJO, DMI) each linked directly to streamflow Q
+dag <- model2network("[WP][EP][N12][N3][N4][MJO][DMI][Q|WP:EP:N12:N3:N4:MJO:DMI]")
+
+png(file.path(ic_dir, "Early", "Bayesian_Network_DAG.png"), width = 1000, height = 800)
+plot(dag, 
+     main = "Bayesian Network DAG",  
+     sub = "Causal Relationships Between Variables",
+     col = "black",  
+     lwd = 2,  
+     cex.main = 1.5,  
+     cex.sub = 1.2,  
+     cex = 1.3,  
+     mar = c(5, 5, 5, 5))  
+dev.off()
+```
+
+**Bayes factor settings and function**
+```{r}
+# Thresholds, driver names and the Bayes factor routine shared by all runs
+th    <- 0.4912692
+n_sim <- 1000
+
+drivers <- c(EP = "Eastern Precipitation", N12 = "Nino12", N3 = "NinO3", N4 = "NinO4",
+             WP = "Western Precipitation", MJO = "MJO", DMI = "DMI")
+plot_titles <- c(EP = "Eastern Precipitation", N12 = "NINO12", N3 = "NINO3", N4 = "NINO4",
+                 WP = "Western Precipitation", MJO = "MJO", DMI = "DMI")
+
+# streamflow event for each condition, with the threshold written in as a number
+events <- c(wet    = sprintf("(Q>=%s)", th),
+            dry    = sprintf("(Q<=%s)", -th),
+            normal = sprintf("(Q > %s & Q < %s)", -th, th))
+thresholds <- c(wet = th, dry = -th, normal = th)
+
+# intervene on driver v, set it to its upper then lower truncated normal, and query P(event) n_sim times
+bayes_factor_queries <- function(model, joint, v, event) {
+  mut <- mutilated(model, evidence = setNames(list(0), v))
+  param.lower <- estimate_truncated_normal_parameters(joint$mu[v], joint$sigma[v, v], Inf, 1)
+  param.upper <- estimate_truncated_normal_parameters(joint$mu[v], joint$sigma[v, v], -1, -Inf)
+
+  # cpquery needs literal expressions, so build the calls as text
+  call.high <- parse(text = sprintf("cpquery(mut, event = %s, evidence = (%s>0))", event, v))[[1]]
+  call.low  <- parse(text = sprintf("cpquery(mut, event = %s, evidence = (%s<0))", event, v))[[1]]
+
+  mut[[v]] <- list(coef = param.lower$mean[[1]], sd = param.lower$sd[[1]])
+  query.high <- sapply(1:n_sim, function(q) eval(call.high))
+
+  mut[[v]] <- list(coef = param.upper$mean[[1]], sd = param.upper$sd[[1]])
+  query.low <- sapply(1:n_sim, function(q) eval(call.low))
+
+  query.high[query.high==0]=0.000000000001
+  query.low[query.low==0]=0.000000000001
+  list(high = query.high, low = query.low)
+}
+```
+
+**Bayes factors for all seasons**
+```{r}
+# Loop over seasons, wet/dry/normal conditions and drivers; save one table and two plots per season and condition
+for (s in seasons) {
+  data.Q <- read.csv(file.path(ic_dir, s, "NQ_Causality_Combined_data.csv"))
+  model  <- bn.fit(dag, data.Q)
+  joint  <- gbn2mvnorm(model)
+
+  for (cond in names(events)) {
+    stats <- list()
+    box_plots <- list()
+
+    for (v in names(drivers)) {
+      q  <- bayes_factor_queries(model, joint, v, events[[cond]])
+      bf <- log10(q$high / q$low)
+
+      stats[[v]] <- data.frame(num = median(q$high), deno = median(q$low),
+                               Bayes.factor = log10(mean(q$high) / mean(q$low)),
+                               BF_p05 = quantile(bf, 0.05), BF_p95 = quantile(bf, 0.95),
+                               flood_threshold = thresholds[[cond]], season = s,
+                               condition = cond, variable = drivers[[v]], row.names = NULL)
+
+      box_plots[[v]] <- ggplot(data.frame(BayesFactor = bf), aes(y = BayesFactor)) +
+        geom_boxplot(fill = "lightblue", color = "blue") +
+        ggtitle(paste("Bayes Factor for", plot_titles[[v]])) +
+        ylab("Log10 Bayes Factor") +
+        theme_minimal()
+    }
+
+    combined_stat <- bind_rows(stats)
+    write.csv(combined_stat, file.path(ic_dir, s, paste0(cond, "_Model1_Merged_Bayes_Factor.csv")),
+              row.names = FALSE)
+
+    # 3 x 3 grid of Monte Carlo box plots
+    plot_list <- lapply(box_plots, function(p) grid.grabExpr(print(p)))
+    png(file.path(ic_dir, s, paste0(str_to_title(cond), "_Bayes_factor_Box_plot.png")),
+        width = 1200, height = 1200, res = 150)
+    grid.arrange(grobs = plot_list, ncol = 3, nrow = 3)
+    dev.off()
+
+    # bar chart of the Bayes factor for each driver
+    p <- ggplot(combined_stat, aes(x = variable, y = Bayes.factor, fill = Bayes.factor)) +
+      geom_bar(stat = "identity") +
+      geom_text(aes(label = sprintf("%.3f", Bayes.factor)), vjust = -0.5, size = 5) +
+      theme_minimal(base_size = 14) +
+      scale_fill_gradient(low = "skyblue", high = "darkblue") +
+      labs(title = paste("Bayes Factor Variation with Different Covariates:", s, cond),
+           x = "Covariate", y = "Log10 Bayes Factor") +
+      theme(
+        panel.background = element_rect(fill = "white", color = NA),
+        plot.background = element_rect(fill = "white", color = NA),
+        legend.background = element_rect(fill = "white"),
+        legend.key = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 45, hjust = 1)
+      ) +
+      scale_y_continuous(breaks = seq(floor(min(combined_stat$Bayes.factor)),
+                                      ceiling(max(combined_stat$Bayes.factor)), by = 0.25))
+
+    ggsave(file.path(ic_dir, s, paste0(cond, "_Bayes_Factor_Variation.png")),
+           plot = p, width = 10, height = 7.5, dpi = 300)
+  }
+}
+```

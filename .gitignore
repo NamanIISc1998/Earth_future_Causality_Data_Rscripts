@@ -1,0 +1,9 @@
+.Rhistory
+.RData
+.Rproj.user/
+.DS_Store
+*.html
+*_cache/
+*_files/
+organize_log.txt
+inspect_report.txt

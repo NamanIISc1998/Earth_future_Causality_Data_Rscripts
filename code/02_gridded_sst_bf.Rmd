@@ -1,0 +1,431 @@
+---
+title: "Gridded SST Bayes Factor Analysis"
+author: "Naman Kishan Rastogi"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+**Load libraries and set seed**
+```{r}
+# Load all packages used in this analysis
+set.seed(123)  
+rm(list = ls(all=TRUE))  
+library(tidyverse)  
+library(lubridate) 
+library(bnlearn) 
+library(parallel)
+```
+
+**Set project folders and run options**
+```{r}
+# Folders, seasons, grids to run and number of CPU cores
+base_dir <- "/Users/namankishanrastogi/Downloads/brahmaputra-bcn-earthsfuture"
+sst_dir  <- file.path(base_dir, "data", "sst_gridded")
+out_dir  <- file.path(base_dir, "outputs", "gridded_sst_bayes_factors")
+corr_dir <- file.path(base_dir, "outputs", "sst_q_correlation")
+shp_india <- file.path(base_dir, "data", "shapefiles", "india", "India_Country_Boundary.shp")
+
+seasons <- c("Early", "Peak", "Late", "Monsoon")
+grids_to_run <- 1:4487                 # use e.g. 1:20 for a quick test
+n_cores <- max(1, detectCores() - 1)  # grids run in parallel (Mac/Linux)
+run_cv  <- TRUE                        # leave-one-out cross validation of Q
+```
+
+**Normal quantile helper functions**
+```{r}
+# Empirical CDF based normal quantiles, with the maximum value adjusted so it stays finite
+NQ <- function(datain){
+  emp.cdf <- ecdf(datain)
+  ecdf.prob <- emp.cdf(datain)
+  max_datain <- max(datain) 
+  val_range <- max(datain)-min(datain) 
+  maxrow <- which(datain == max_datain) 
+  datain[maxrow]=-Inf
+  
+  second_max <- max(datain) 
+  diff <- max_datain - second_max 
+  second_max_prob <- max(ecdf.prob[ecdf.prob<1]) 
+  adj_prob <- second_max_prob + (diff/val_range)*(1-second_max_prob)  
+  ecdf.prob[maxrow] <- adj_prob
+  
+  norm.quantiles <- qnorm(ecdf.prob,mean = 0, sd = 1)
+  return(norm.quantiles)
+}
+
+NQ_median.flow <- function(datain,median.flow){
+  if (median.flow>max(datain)){
+    return(2)
+  }
+  else{
+    datain<- c(datain,median.flow)
+    quantiles <- NQ(datain)
+    norm.quantile <- quantiles[length(quantiles)]
+    return(norm.quantile)
+  }
+}
+
+# rank based standard normal transform applied to SST, P and Q of each grid
+to_normal_quantile <- function(x) {
+  n <- sum(!is.na(x))
+  ranks <- rank(x, ties.method = "average", na.last = "keep")
+  u <- (ranks - 0.5) / n
+  z <- qnorm(u)
+  return(z)
+}
+```
+
+**Estimate truncated normal parameters**
+```{r}
+# Mean and sd of a normal distribution cut at the given upper and lower limits
+estimate_truncated_normal_parameters <- function(nmean, nsd, upper, lower){
+  a <- (lower-nmean)/nsd
+  b <- (upper-nmean)/nsd
+  trunc.mean = nmean + ((dnorm(a)-dnorm(b))/(pnorm(b)-pnorm(a)))*nsd
+  if (b==Inf){
+    term1 = (a*dnorm(a))/(pnorm(b)-pnorm(a))
+  }
+  if (a==-Inf){
+    term1 <- -1*(b*dnorm(b))/(pnorm(b)-pnorm(a))
+  }
+  term2 <- -1*((dnorm(b)-dnorm(a))/(pnorm(b)-pnorm(a)))**2
+  trunc.sd = sqrt(nsd**2 * (1+term1+term2))
+  return(list(mean = trunc.mean, sd = trunc.sd))
+}
+```
+
+**Define Bayesian network structure**
+```{r}
+# Grid SST and basin rainfall P both linked directly to streamflow Q
+dag <- model2network("[P][SST][Q|P:SST]")
+
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+png(file.path(out_dir, "SST_BN_DAG.png"), width = 1000, height = 800)
+plot(dag, 
+     main = "Bayesian Network DAG",  
+     sub = "Causal Relationships Between Variables",
+     col = "black",  
+     lwd = 2,  
+     cex.main = 1.5, 
+     cex.sub = 1.2,  
+     cex = 1.3,  
+     mar = c(5, 5, 5, 5))  
+dev.off()
+```
+
+**Bayes factor settings and functions**
+```{r}
+# Thresholds, flow events and the per grid routine (Bayes factors for dry, wet, normal plus CV)
+th    <- 0.4912692
+n_sim <- 1000
+
+events <- c(Dry    = sprintf("(Q <= %s)", -th),
+            Wet    = sprintf("(Q >= %s)", th),
+            Normal = sprintf("(Q >= %s & Q <= %s)", -th, th))
+
+# intervene on SST, set it to its upper then lower truncated normal, and query P(event) n_sim times
+bayes_factor_queries <- function(model, joint, v, event) {
+  mut <- mutilated(model, evidence = setNames(list(0), v))
+  param.lower <- estimate_truncated_normal_parameters(joint$mu[v], joint$sigma[v, v], Inf, 1)
+  param.upper <- estimate_truncated_normal_parameters(joint$mu[v], joint$sigma[v, v], -1, -Inf)
+
+  # cpquery needs literal expressions, so build the calls as text
+  call.high <- parse(text = sprintf("cpquery(mut, event = %s, evidence = (%s > 0))", event, v))[[1]]
+  call.low  <- parse(text = sprintf("cpquery(mut, event = %s, evidence = (%s < 0))", event, v))[[1]]
+
+  mut[[v]] <- list(coef = param.lower$mean[[1]], sd = param.lower$sd[[1]])
+  query.high <- sapply(1:n_sim, function(q) eval(call.high))
+
+  mut[[v]] <- list(coef = param.upper$mean[[1]], sd = param.upper$sd[[1]])
+  query.low <- sapply(1:n_sim, function(q) eval(call.low))
+
+  query.high[query.high == 0] <- 1e-12
+  query.low[query.low == 0] <- 1e-12
+  list(high = query.high, low = query.low)
+}
+
+# one grid: normalise SST, P, Q; fit the network; Bayes factor for each condition; optional LOO CV
+run_grid <- function(sst, P, Q) {
+  data   <- data.frame(SST = sst, P = P, Q = Q)
+  data.Q <- as.data.frame(lapply(data, to_normal_quantile))
+  model  <- bn.fit(dag, data.Q)
+  joint  <- gbn2mvnorm(model)
+
+  bf <- lapply(names(events), function(cond) {
+    q <- bayes_factor_queries(model, joint, "SST", events[[cond]])
+    data.frame(condition = cond, num = median(q$high), deno = median(q$low),
+               Bayes.factor = log10(mean(q$high) / mean(q$low)))
+  })
+
+  cv <- NULL
+  if (run_cv) {
+    pred_loo <- numeric(nrow(data.Q))
+    for (j in 1:nrow(data.Q)) {
+      model_loo <- bn.fit(dag, data.Q[-j, ])
+      pred_loo[j] <- predict(model_loo, node = "Q", data.Q[j, , drop = FALSE], method = "bayes-lw")
+    }
+    Q_pred_actual <- quantile(data$Q, pnorm(pred_loo), type = 8)
+    cv <- list(corr = cor(data$Q, Q_pred_actual, use = "complete.obs"),
+               series = data.frame(Q_Obs = data$Q, Q_CV = unname(Q_pred_actual)))
+  }
+  list(bf = bind_rows(bf), cv = cv)
+}
+```
+
+**Bayes factors for all grids**
+```{r}
+# For each season, run every grid in parallel and save Dry, Wet and Normal Bayes factor tables
+precip <- read.csv(file.path(base_dir, "data", "precipitation", "Seasonal_Yearly_Precip_Total_Sum_1987_2019.csv"))
+flow   <- read.csv(file.path(base_dir, "data", "streamflow", "Bahadurabad_seasonal_average_flow.csv"))
+grid_index <- read.csv(file.path(sst_dir, "grid_index.csv")) %>% select(Grid, Lat, Lon)
+
+# keep the years present in both P and Q, in time order
+years_common <- intersect(precip$Year, flow$Year)
+precip <- precip[precip$Year %in% years_common, ] %>% arrange(Year)
+flow   <- flow[flow$Year %in% years_common, ] %>% arrange(Year)
+
+RNGkind("L'Ecuyer-CMRG")
+set.seed(123)
+
+for (s in seasons) {
+  sst_wide <- read.csv(file.path(sst_dir, paste0(s, "_Gridded_SST.csv")), check.names = FALSE)
+  n <- min(nrow(sst_wide), nrow(precip))
+  P_vec <- precip[[s]][1:n]
+  Q_vec <- flow[[s]][1:n]
+
+  t0 <- Sys.time()
+  res <- mclapply(grids_to_run, function(i) run_grid(as.numeric(sst_wide[[i]][1:n]), P_vec, Q_vec),
+                  mc.cores = n_cores, mc.set.seed = TRUE)
+
+  bf_all <- bind_rows(lapply(seq_along(res), function(k) {
+    res[[k]]$bf %>% mutate(Grid = names(sst_wide)[grids_to_run[k]])
+  })) %>%
+    mutate(season = s, variable = "SST") %>%
+    left_join(grid_index, by = "Grid")
+
+  season_dir <- file.path(out_dir, s)
+  dir.create(season_dir, recursive = TRUE, showWarnings = FALSE)
+
+  for (cond in names(events)) {
+    tab <- bf_all %>% filter(condition == cond)
+    if (cond == "Normal") {
+      tab <- tab %>% mutate(lower = -th, upper = th) %>%
+        select(num, deno, Bayes.factor, lower, upper, season, variable, Grid, Lat, Lon)
+    } else {
+      tab <- tab %>% mutate(flood_threshold = ifelse(cond == "Dry", -th, th)) %>%
+        select(num, deno, Bayes.factor, flood_threshold, season, variable, Grid, Lat, Lon)
+    }
+    write.csv(tab, file.path(season_dir, paste0(cond, "_Bayes_Factor_Grids.csv")), row.names = FALSE)
+  }
+
+  # cross validation results do not depend on the flow condition, so they are saved once per season
+  if (run_cv) {
+    grid_names <- names(sst_wide)[grids_to_run]
+    write.csv(data.frame(Grid_Number = grids_to_run, Grid = grid_names,
+                         Correlation = sapply(res, function(r) r$cv$corr)),
+              file.path(season_dir, "CV_Correl.csv"), row.names = FALSE)
+    write.csv(bind_rows(lapply(seq_along(res), function(k) res[[k]]$cv$series %>% mutate(Grid = grid_names[k]))),
+              file.path(season_dir, "CV_Predictions.csv"), row.names = FALSE)
+  }
+
+  message(s, " done in ", round(as.numeric(Sys.time() - t0, units = "mins"), 1), " min")
+}
+```
+
+**Map Bayes factors, 4 x 3 panel**
+```{r}
+# Map grid Bayes factors for every season (rows) and Dry, Normal, Wet (columns)
+library(cowplot)
+library(maps)
+library(sf)
+library(grid)
+
+conditions <- c("Dry", "Normal", "Wet")
+lon_win <- c(30, 300)
+lat_win <- c(-15, 25)
+fix_lon <- function(x) ifelse(x < 0, x + 360, x)
+
+world2_map <- map_data("world2")
+
+india_boundary_df <- st_read(shp_india, quiet = TRUE) |>
+  st_transform(4326) |>
+  st_wrap_dateline(options = c("WRAPDATELINE=YES","DATELINEOFFSET=180")) |>
+  st_shift_longitude() |>
+  st_cast("MULTIPOLYGON") |>
+  st_cast("POLYGON") |>
+  mutate(id = row_number()) |>
+  st_cast("LINESTRING") |>
+  st_coordinates() |>
+  as.data.frame() |>
+  rename(lon = X, lat = Y) |>
+  mutate(group = L1, lon = fix_lon(lon))
+
+read_condition_data <- function(condition) {
+  map_dfr(seasons, function(season) {
+    fp <- file.path(out_dir, season, paste0(condition, "_Bayes_Factor_Grids.csv"))
+    if (!file.exists(fp)) return(NULL)
+    read.csv(fp) |>
+      select(Lat, Lon, Grid, Bayes.factor) |>
+      mutate(Condition = condition, Phase = season)
+  }) |>
+    mutate(Phase = factor(Phase, levels = seasons), lon = fix_lon(Lon), lat = Lat)
+}
+
+make_bf_panel <- function(df_one, show_lat = FALSE, show_lon = FALSE, label = NULL) {
+  p <- ggplot() +
+    geom_raster(aes(x = lon, y = lat, fill = Bayes.factor), data = df_one) +
+    scale_fill_gradient2(low = "blue", mid = "white", high = "red",
+                         midpoint = 0, limits = c(-2, 2), name = "Bayes Factor") +
+    geom_polygon(data = world2_map, aes(long, lat, group = group),
+                 fill = "gray90", color = "gray40", linewidth = 0.25) +
+    geom_path(data = india_boundary_df, aes(lon, lat, group = group),
+              color = "darkgreen", linewidth = 0.9) +
+    # X markers for moderate and strong Bayes factors
+    geom_point(data = df_one %>% filter(Bayes.factor > 1),
+               aes(lon, lat), shape = 4, color = "darkred", size = 1.4) +
+    geom_point(data = df_one %>% filter(Bayes.factor >= 0.5 & Bayes.factor < 1),
+               aes(lon, lat), shape = 4, color = "coral2", size = 1.4) +
+    geom_point(data = df_one %>% filter(Bayes.factor <= -0.5 & Bayes.factor > -1),
+               aes(lon, lat), shape = 4, color = "purple", size = 1.4) +
+    geom_point(data = df_one %>% filter(Bayes.factor < -1),
+               aes(lon, lat), shape = 4, color = "blue", size = 1.4) +
+    coord_cartesian(xlim = lon_win, ylim = lat_win, expand = FALSE) +
+    scale_x_continuous(breaks = seq(60, 300, 60)) +
+    scale_y_continuous(breaks = seq(-10, 20, 10)) +
+    theme_minimal(base_size = 12) +
+    theme(
+      panel.border = element_rect(color = "black", fill = NA, linewidth = 2),
+      legend.position = "none",
+      axis.title.x = element_text(size = 18, face = "bold"),
+      axis.title.y = element_text(size = 18, face = "bold"),
+      axis.text.x  = element_text(size = 14, face = "bold"),
+      axis.text.y  = element_text(size = 14, face = "bold")
+    ) +
+    annotate("text", x = lon_win[1] + 2, y = lat_win[1] + 1.5, label = label,
+             fontface = "bold", size = 6, color = "red", hjust = 0, vjust = 0) +
+    labs(x = "Longitude", y = "Latitude")
+
+  if (!show_lon) p <- p + theme(axis.title.x = element_blank(), axis.text.x = element_blank(), axis.ticks.x = element_blank())
+  if (!show_lat) p <- p + theme(axis.title.y = element_blank(), axis.text.y = element_blank(), axis.ticks.y = element_blank())
+  p
+}
+
+all_data <- setNames(lapply(conditions, read_condition_data), conditions)
+
+row_plots <- lapply(seq_along(seasons), function(i) {
+  s <- seasons[i]
+  plot_grid(
+    make_bf_panel(filter(all_data$Dry, Phase == s),    TRUE,  FALSE, letters[(i-1)*3 + 1]),
+    make_bf_panel(filter(all_data$Normal, Phase == s), FALSE, FALSE, letters[(i-1)*3 + 2]),
+    make_bf_panel(filter(all_data$Wet, Phase == s),    FALSE, TRUE,  letters[(i-1)*3 + 3]),
+    ncol = 3, rel_widths = c(1, 1, 1), align = "hv"
+  )
+})
+
+col_titles <- plot_grid(
+  ggdraw() + draw_label("Dry", fontface = "bold", size = 28),
+  ggdraw() + draw_label("Normal", fontface = "bold", size = 28),
+  ggdraw() + draw_label("Wet", fontface = "bold", size = 28),
+  ncol = 3
+)
+
+final_plot <- plot_grid(col_titles, plot_grid(plotlist = row_plots, ncol = 1),
+                        ncol = 1, rel_heights = c(0.06, 1))
+
+ggsave(file.path(out_dir, "BF_Anomalies_Dry_Normal_Wet_4x3.png"),
+       final_plot, width = 28, height = 18, dpi = 400, bg = "white")
+```
+
+**Map SST and streamflow correlation**
+```{r}
+# Map the correlation between grid SST and Q for each season, with X where it is significant at 95%
+library(mapdata)
+library(patchwork)
+
+grid_latlon <- read.csv(file.path(sst_dir, "grid_index.csv")) %>% select(Grid_Number, Lat, Lon)
+
+prep <- function(season_name) {
+  read.csv(file.path(corr_dir, paste0("Correlation_", season_name, ".csv"))) %>%
+    select(Grid_Number, Corr_SST_Q) %>%
+    left_join(grid_latlon, by = "Grid_Number") %>%
+    filter(!is.na(Lat), !is.na(Lon), !is.na(Corr_SST_Q)) %>%
+    mutate(season = season_name)
+}
+corr_data <- setNames(lapply(seasons, prep), seasons)
+
+# critical correlation for a two sided test at 95%; n is the number of years
+n      <- 40
+t_crit <- qt(0.975, df = n - 2)
+r_crit <- t_crit / sqrt(n - 2 + t_crit^2)
+
+cell_w <- median(diff(sort(unique(corr_data$Early$Lon))))
+cell_h <- median(diff(sort(unique(corr_data$Early$Lat))))
+
+world <- map_data("world")
+lon_min <- 30;  lon_max <- 300
+lat_min <- -15; lat_max <- 28
+
+corr_palette <- scale_fill_gradientn(
+  colours = c("#2166AC", "#4393C3", "#92C5DE", "#D1E5F0", "white",
+              "#FDDBC7", "#F4A582", "#D6604D", "#B2182B"),
+  limits = c(-1, 1), breaks = c(-1, -0.5, 0, 0.5, 1),
+  name = "Correlation", na.value = "white",
+  guide = guide_colorbar(title.position = "left", title.hjust = 0.5,
+                         barwidth = unit(12, "cm"), barheight = unit(0.4, "cm"),
+                         ticks.colour = "black", frame.colour = "black")
+)
+
+make_panel <- function(df, title, label, show_x = FALSE, show_y = FALSE) {
+  sig <- df %>%
+    filter(abs(Corr_SST_Q) >= r_crit) %>%
+    mutate(sig_color = ifelse(Corr_SST_Q > 0, "pos", "neg"))
+
+  ggplot() +
+    geom_tile(data = df, aes(x = Lon, y = Lat, fill = Corr_SST_Q), width = cell_w, height = cell_h) +
+    corr_palette +
+    geom_polygon(data = world, aes(x = long, y = lat, group = group),
+                 fill = "grey85", color = "grey50", linewidth = 0.2) +
+    geom_point(data = sig, aes(x = Lon, y = Lat, color = sig_color),
+               shape = 4, size = cell_w * 0.55, stroke = 0.6) +
+    scale_color_manual(values = c("pos" = "#8B0000", "neg" = "#00008B"), guide = "none") +
+    coord_cartesian(xlim = c(lon_min, lon_max), ylim = c(lat_min, lat_max), expand = FALSE) +
+    annotate("text", x = lon_min + 5, y = lat_min + 2.5, label = label,
+             color = "red", size = 3.5, fontface = "bold") +
+    ggtitle(title) +
+    theme_bw(base_size = 9) +
+    theme(
+      plot.title      = element_text(hjust = 0.5, face = "bold", size = 9),
+      panel.grid      = element_blank(),
+      legend.position = "none",
+      axis.title      = element_blank(),
+      axis.text.x     = if (show_x) element_text(size = 7) else element_blank(),
+      axis.text.y     = if (show_y) element_text(size = 7) else element_blank(),
+      axis.ticks      = element_line(linewidth = 0.3),
+      plot.margin     = margin(2, 3, 2, 3)
+    )
+}
+
+p_early   <- make_panel(corr_data$Early,   "Early",   "(a)", show_x = FALSE, show_y = TRUE)
+p_peak    <- make_panel(corr_data$Peak,    "Peak",    "(b)", show_x = FALSE, show_y = FALSE)
+p_late    <- make_panel(corr_data$Late,    "Late",    "(c)", show_x = TRUE,  show_y = TRUE)
+p_monsoon <- make_panel(corr_data$Monsoon, "Monsoon", "(d)", show_x = TRUE,  show_y = FALSE)
+
+legend_grob <- get_legend(
+  ggplot(corr_data$Early, aes(x = Lon, y = Lat, fill = Corr_SST_Q)) +
+    geom_tile() + corr_palette + theme_void() +
+    theme(legend.position = "bottom", legend.direction = "horizontal",
+          legend.title = element_text(size = 8, vjust = 0.8), legend.text = element_text(size = 7))
+)
+
+combined <- (p_early | p_peak) / (p_late | p_monsoon) +
+  plot_annotation(title = "Correlation between SST and Streamflow (Q)",
+                  theme = theme(plot.title = element_text(hjust = 0.5, size = 11, face = "bold"))) &
+  theme(legend.position = "none")
+
+final <- ggdraw() +
+  draw_plot(combined,   x = 0.03, y = 0.09, width = 0.97, height = 0.89) +
+  draw_label("Longitude", x = 0.51, y = 0.03, size = 9, fontface = "bold") +
+  draw_label("Latitude",  x = 0.01, y = 0.52, size = 9, fontface = "bold", angle = 90) +
+  draw_grob(legend_grob, x = 0.20, y = 0.00, width = 0.60, height = 0.08)
+
+ggsave(file.path(corr_dir, "SST_Q_Correlation_2x2.png"), plot = final, width = 14, height = 7, dpi = 300, bg = "white")
+```
