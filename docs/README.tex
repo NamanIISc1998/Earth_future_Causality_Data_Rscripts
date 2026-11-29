@@ -46,7 +46,7 @@
 {\color{brand}\rule{\linewidth}{1.2pt}}\\[6pt]
 {\Large\bfseries\color{brand} Understanding Interannual Variability of Brahmaputra River Basin Flows Through Bayesian Causal Networks}\\[3pt]{\large Bayesian Causal Networks: Code and Data}\\[6pt]
 {\small Naman Kishan Rastogi \quad J.\,S.\ Nanditha \quad Balaji Rajagopalan}\\[2pt]
-{\small University of Colorado Boulder \quad\textbar\quad \href{https://github.com/NamanIISc1998/brahmaputra-bcn-earthsfuture}{github.com/NamanIISc1998/brahmaputra-bcn-earthsfuture}}\\[4pt]
+{\small University of Colorado Boulder \quad\textbar\quad \href{https://github.com/NamanIISc1998/Earth_future_Causality_Data_Rscripts}{github.com/NamanIISc1998/Earth_future_Causality_Data_Rscripts}}\\[4pt]
 {\color{brand}\rule{\linewidth}{1.2pt}}
 \end{center}
 
@@ -84,7 +84,7 @@ Rainfall & IMD 0.25$^\circ$, 346 cells \\
 \textbf{1. Clone}
 \begin{verbatim}
 git clone https://github.com/NamanIISc1998/\
-  brahmaputra-bcn-earthsfuture.git
+  Earth_future_Causality_Data_Rscripts.git
 \end{verbatim}
 \textbf{2. Install R packages}
 \begin{verbatim}
@@ -282,7 +282,7 @@ Naman Kishan Rastogi\\
 University of Colorado Boulder (CEAE / CIRES)\\
 \href{mailto:namanrastogiiisc@gmail.com}{namanrastogiiisc@gmail.com}\\[4pt]
 \textbf{Issues}\\
-\href{https://github.com/NamanIISc1998/brahmaputra-bcn-earthsfuture/issues}{GitHub issue tracker}
+\href{https://github.com/NamanIISc1998/Earth_future_Causality_Data_Rscripts/issues}{GitHub issue tracker}
 \end{multicols}
 
 \end{document}
